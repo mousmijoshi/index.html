@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ORBITAL — Satellite Configurator</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/128/three.min.js"></script>
+<style>
+  :root{
+    --blueprint: #0c1b2e;
+    --blueprint-line: #16324f;
+    --grid-line: #1c3a5c;
+    --paper: #eef3f8;
+    --amber: #ffb454;
+    --amber-dim: #8a6733;
+    --white: #f4f7fa;
+    --steel: #7189a4;
+    --mono: 'JetBrains Mono', 'Space Mono', 'Courier New', monospace;
+    --sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  }
+  *{ margin:0; padding:0; box-sizing:border-box; }
+  html,body{ background:var(--blueprint); color:var(--white); font-family:var(--sans); overflow-x:hidden; }
+  a{ color:inherit; text-decoration:none; }
+  :focus-visible{ outline:2px solid var(--amber); outline-offset:3px; }
+
+  .blueprint-grid{
+    position:fixed; inset:0; z-index:0; pointer-events:none;
+    background-image:
+      linear-gradient(var(--grid-line) 1px, transparent 1px),
+      linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
+    background-size: 48px 48px;
+    opacity:0.35;
+  }
+
+  nav{
+    position:fixed; top:0; left:0; right:0; z-index:50;
+    display:flex; align-items:center; justify-content:space-between;
+    padding:20px 5vw; background:rgba(12,27,46,0.8); backdrop-filter:blur(8px);
+    border-bottom:1px solid var(--blueprint-line);
+  }
+  .logo{ font-family:var(--mono); font-weight:700; letter-spacing:0.12em; font-size:18px; display:flex; align-items:center; gap:10px; }
+  .logo::before{ content:''; width:9px; height:9px; border:1.5px solid var(--amber); transform:rotate(45deg); }
+  .navlinks{ display:flex; gap:32px; font-family:var(--mono); font-size:12px; letter-spacing:0.08em; text-transform:uppercase; color:var(--steel); }
+  .navlinks a:hover{ color:var(--amber); }
+  @media (max-width:700px){ .navlinks{ display:none; } }
+
+  .hero{
+    position:relative; min-height:100vh; display:flex; align-items:center;
+    padding: 120px 5vw 60px; border-bottom:1px solid var(--blueprint-line);
+  }
+  #scene-canvas{
+    position:absolute; inset:0; z-index:1; cursor:grab;
+  }
+  #scene-canvas:active{ cursor:grabbing; }
+
+  .hero-content{ position:relative; z-index:2; max-width:480px; pointer-events:none; }
+  .eyebrow{ font-family:var(--mono); font-size:12px; letter-spacing:0.2em; color:var(--amber); text-transform:uppercase; margin-bottom:20px; display:flex; align-items:center; gap:10px; }
+  .eyebrow::before{ content:''; width:22px; height:1px; background:var(--amber); }
+  h1{ font-family:var(--mono); font-weight:700; font-size:clamp(36px,6vw,64px); line-height:1.05; }
+  h1 .accent{ color:var(--amber); }
+  .hero-sub{ margin-top:20px; font-size:16px; line-height:1.65; color:#c2cede; max-width:420px; }
+  .drag-hint{
+    margin-top:32px; font-family:var(--mono); font-size:12px; color:var(--steel);
+    display:flex; gap:22px; flex-wrap:wrap;
+  }
+  .drag-hint b{ color:var(--white); }
+
+  .telemetry{
+    position:absolute; right:5vw; bottom:60px; z-index:2;
+    font-family:var(--mono); font-size:11px; color:var(--steel);
+    background:rgba(12,27,46,0.65); border:1px solid var(--blueprint-line);
+    padding:18px 22px; min-width:220px; pointer-events:none;
+  }
+  .telemetry-row{ display:flex; justify-content:space-between; padding:5px 0; border-bottom:1px solid var(--blueprint-line); }
+  .telemetry-row:last-child{ border-bottom:none; }
+  .telemetry-row span:last-child{ color:var(--amber); }
+  @media (max-width:760px){ .telemetry{ display:none; } }
+
+  section{ padding:100px 5vw; border-bottom:1px solid var(--blueprint-line); position:relative; z-index:2; background:var(--blueprint); }
+  .section-head{ display:flex; justify-content:space-between; align-items:flex-end; margin-bottom:56px; flex-wrap:wrap; gap:20px; }
+  .section-tag{ font-family:var(--mono); font-size:12px; letter-spacing:0.2em; color:var(--amber); text-transform:uppercase; margin-bottom:14px; }
+  .section-title{ font-family:var(--mono); font-size:clamp(26px,4vw,40px); font-weight:700; max-width:16ch; }
+  .section-note{ font-family:var(--mono); font-size:12px; color:var(--steel); max-width:280px; line-height:1.7; }
+
+  .spec-grid{ display:grid; grid-template-columns:repeat(4,1fr); border:1px solid var(--blueprint-line); }
+  .spec{ padding:30px 26px; border-right:1px solid var(--blueprint-line); }
+  .spec:last-child{ border-right:none; }
+  .spec-label{ font-family:var(--mono); font-size:11px; letter-spacing:0.1em; color:var(--steel); text-transform:uppercase; margin-bottom:10px; }
+  .spec-value{ font-family:var(--mono); font-size:26px; font-weight:700; }
+  .spec-value .unit{ font-size:13px; color:var(--steel); font-weight:400; }
+  @media (max-width:760px){ .spec-grid{ grid-template-columns:repeat(2,1fr); } .spec{ border-bottom:1px solid var(--blueprint-line);} }
+
+  .module-grid{ display:grid; grid-template-columns:repeat(3,1fr); gap:1px; background:var(--blueprint-line); border:1px solid var(--blueprint-line); }
+  .module{ background:var(--blueprint); padding:34px 26px; transition:background 0.25s; }
+  .module:hover{ background:#102338; }
+  .module-index{ font-family:var(--mono); font-size:11px; color:var(--steel); margin-bottom:22px; }
+  .module-title{ font-family:var(--mono); font-size:17px; font-weight:700; color:var(--amber); margin-bottom:10px; }
+  .module-desc{ font-size:14px; line-height:1.6; color:#c2cede; }
+  @media (max-width:900px){ .module-grid{ grid-template-columns:1fr 1fr; } }
+  @media (max-width:560px){ .module-grid{ grid-template-columns:1fr; } }
+
+  .cta{ text-align:center; padding:120px 5vw; }
+  .cta-title{ font-family:var(--mono); font-size:clamp(28px,5vw,50px); font-weight:700; max-width:16ch; margin:0 auto 30px; }
+  .btn{ font-family:var(--mono); font-size:13px; letter-spacing:0.08em; text-transform:uppercase; padding:15px 28px; border:1px solid var(--blueprint-line); background:transparent; color:var(--white); cursor:pointer; transition:0.25s; }
+  .btn-primary{ background:var(--amber); border-color:var(--amber); color:#0c1b2e; font-weight:700; }
+  .btn-primary:hover{ transform:translateY(-2px); }
+  .btn-ghost:hover{ border-color:var(--white); }
+
+  footer{ padding:36px 5vw; display:flex; justify-content:space-between; flex-wrap:wrap; gap:16px; font-family:var(--mono); font-size:12px; color:var(--steel); position:relative; z-index:2; background:var(--blueprint); }
+
+  @media (prefers-reduced-motion: reduce){
+    *{ animation-duration:0.01ms !important; transition-duration:0.01ms !important; }
+  }
+</style>
+</head>
+<body>
+
+<div class="blueprint-grid"></div>
+
+<nav>
+  <div class="logo">ORBITAL</div>
+  <div class="navlinks">
+    <a href="#modules">Modules</a>
+    <a href="#specs">Specs</a>
+    <a href="#deploy">Deploy</a>
+  </div>
+</nav>
+
+<header class="hero">
+  <canvas id="scene-canvas"></canvas>
+  <div class="hero-content">
+    <div class="eyebrow">Satellite Configuration System</div>
+    <h1>Design it.<br>Rotate it.<br><span class="accent">Deploy it.</span></h1>
+    <p class="hero-sub">A live 3D render of the ORBITAL-3 platform. Drag to inspect every panel, scroll to adjust range, and configure before launch.</p>
+    <div class="drag-hint">
+      <span><b>Drag</b> — rotate</span>
+      <span><b>Scroll</b> — zoom</span>
+      <span><b>Auto-spin</b> — idle</span>
+    </div>
+  </div>
+  <div class="telemetry">
+    <div class="telemetry-row"><span>Yaw</span><span id="tYaw">0.0°</span></div>
+    <div class="telemetry-row"><span>Pitch</span><span id="tPitch">0.0°</span></div>
+    <div class="telemetry-row"><span>Distance</span><span id="tDist">6.0 AU</span></div>
+    <div class="telemetry-row"><span>Panel Status</span><span>NOMINAL</span></div>
+  </div>
+</header>
+
+<section id="specs">
+  <div class="section-head">
+    <div>
+      <div class="section-tag">Platform Specs</div>
+      <div class="section-title">Built for low-earth orbit</div>
+    </div>
+    <div class="section-note">Rated for a standard 8-year mission cycle under continuous solar exposure.</div>
+  </div>
+  <div class="spec-grid">
+    <div class="spec"><div class="spec-label">Mass</div><div class="spec-value">412<span class="unit">kg</span></div></div>
+    <div class="spec"><div class="spec-label">Solar Yield</div><div class="spec-value">2.4<span class="unit">kW</span></div></div>
+    <div class="spec"><div class="spec-label">Orbit Altitude</div><div class="spec-value">550<span class="unit">km</span></div></div>
+    <div class="spec"><div class="spec-label">Mission Life</div><div class="spec-value">8<span class="unit">yrs</span></div></div>
+  </div>
+</section>
+
+<section id="modules">
+  <div class="section-head">
+    <div>
+      <div class="section-tag">Configuration Modules</div>
+      <div class="section-title">Three systems, one chassis</div>
+    </div>
+    <div class="section-note">Each module ships pre-integrated and independently testable before stacking.</div>
+  </div>
+  <div class="module-grid">
+    <div class="module">
+      <div class="module-index">SYS.01</div>
+      <div class="module-title">Solar Array</div>
+      <div class="module-desc">Dual deployable panels tracking sun angle within 0.5° for maximum charge efficiency.</div>
+    </div>
+    <div class="module">
+      <div class="module-index">SYS.02</div>
+      <div class="module-title">Comms Dish</div>
+      <div class="module-desc">Steerable high-gain antenna maintaining ground-station lock through full orbital pass.</div>
+    </div>
+    <div class="module">
+      <div class="module-index">SYS.03</div>
+      <div class="module-title">Core Bus</div>
+      <div class="module-desc">Central chassis housing propulsion, thermal control, and the primary flight computer.</div>
+    </div>
+  </div>
+</section>
+
+<section id="deploy" class="cta">
+  <div class="section-tag" style="justify-content:center;display:flex;">Configuration complete</div>
+  <div class="cta-title">Ready for <span style="color:var(--amber);">launch window.</span></div>
+  <div style="display:flex; gap:16px; justify-content:center; flex-wrap:wrap;">
+    <button class="btn btn-primary">Schedule Launch</button>
+    <button class="btn btn-ghost">Export Config</button>
+  </div>
+</section>
+
+<footer>
+  <div>© 2026 ORBITAL SYSTEMS — CONFIG BUILD 3.0</div>
+  <div>Mission Control / Public Interface</div>
+</footer>
+
+<script>
+(function(){
+  const canvas = document.getElementById('scene-canvas');
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 100);
+  camera.position.set(0, 1.2, 6);
+
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias:true, alpha:true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+
+  // Lighting
+  scene.add(new THREE.AmbientLight(0x8fa9c4, 0.7));
+  const key = new THREE.DirectionalLight(0xffe0b0, 1.2);
+  key.position.set(5, 4, 5);
+  scene.add(key);
+  const rim = new THREE.DirectionalLight(0x4d8fd6, 0.6);
+  rim.position.set(-5, -2, -4);
+  scene.add(rim);
+
+  // Starfield
+  const starGeo = new THREE.BufferGeometry();
+  const starCount = 900;
+  const starPos = new Float32Array(starCount * 3);
+  for(let i=0;i<starCount;i++){
+    starPos[i*3] = (Math.random()-0.5) * 60;
+    starPos[i*3+1] = (Math.random()-0.5) * 60;
+    starPos[i*3+2] = (Math.random()-0.5) * 60;
+  }
+  starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+  const starMat = new THREE.PointsMaterial({ color: 0x7ea6d6, size: 0.045, transparent:true, opacity:0.7 });
+  scene.add(new THREE.Points(starGeo, starMat));
+
+  // Satellite group
+  const sat = new THREE.Group();
+  scene.add(sat);
+
+  const wireMat = (color) => new THREE.MeshStandardMaterial({ color, metalness:0.4, roughness:0.45, flatShading:true });
+  const edgeMat = new THREE.LineBasicMaterial({ color: 0xffb454, transparent:true, opacity:0.55 });
+
+  function addEdges(mesh){
+    const edges = new THREE.EdgesGeometry(mesh.geometry);
+    const line = new THREE.LineSegments(edges, edgeMat);
+    mesh.add(line);
+  }
+
+  // Core bus
+  const core = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.1, 1.6), wireMat(0xdfe8f2));
+  addEdges(core);
+  sat.add(core);
+
+  // Comms dish
+  const dish = new THREE.Mesh(new THREE.ConeGeometry(0.55, 0.35, 24, 1, true), wireMat(0xb9c8db));
+  dish.rotation.x = Math.PI;
+  dish.position.set(0, 0.85, 0.4);
+  addEdges(dish);
+  sat.add(dish);
+
+  const dishStalk = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.5, 8), wireMat(0x8fa4bc));
+  dishStalk.position.set(0, 0.55, 0.4);
+  sat.add(dishStalk);
+
+  // Solar panels
+  function makePanel(x){
+    const group = new THREE.Group();
+    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.04,0.04,0.5,8), wireMat(0x8fa4bc));
+    arm.rotation.z = Math.PI/2;
+    arm.position.set(x*0.85, 0, 0);
+    group.add(arm);
+
+    for(let i=0;i<3;i++){
+      const panel = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.02, 1.3), wireMat(0x1c3a5c));
+      panel.position.set(x*(1.3 + i*0.95), 0, 0);
+      addEdges(panel);
+      group.add(panel);
+    }
+    return group;
+  }
+  sat.add(makePanel(1));
+  sat.add(makePanel(-1));
+
+  // Small antenna spike
+  const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.015,0.015,0.6,6), wireMat(0xffb454));
+  antenna.position.set(0.3, -0.8, -0.4);
+  antenna.rotation.z = 0.3;
+  sat.add(antenna);
+
+  sat.scale.set(1.15, 1.15, 1.15);
+
+  // Interaction: drag to rotate, scroll to zoom, idle auto-spin
+  let dragging = false, prevX = 0, prevY = 0;
+  let targetRotY = 0.4, targetRotX = -0.15;
+  let currentRotY = 0.4, currentRotX = -0.15;
+  let idleTimer = null;
+  let autoSpin = true;
+  let dist = 6;
+
+  function setIdle(){
+    clearTimeout(idleTimer);
+    autoSpin = false;
+    idleTimer = setTimeout(()=>{ autoSpin = true; }, 2200);
+  }
+
+  canvas.addEventListener('pointerdown', (e)=>{
+    dragging = true; prevX = e.clientX; prevY = e.clientY; setIdle();
+  });
+  window.addEventListener('pointerup', ()=> dragging = false);
+  window.addEventListener('pointermove', (e)=>{
+    if(!dragging) return;
+    const dx = e.clientX - prevX, dy = e.clientY - prevY;
+    prevX = e.clientX; prevY = e.clientY;
+    targetRotY += dx * 0.005;
+    targetRotX += dy * 0.005;
+    targetRotX = Math.max(-1.2, Math.min(1.2, targetRotX));
+    setIdle();
+  });
+  canvas.addEventListener('wheel', (e)=>{
+    e.preventDefault();
+    dist += e.deltaY * 0.003;
+    dist = Math.max(3.5, Math.min(11, dist));
+    setIdle();
+  }, { passive:false });
+
+  const tYaw = document.getElementById('tYaw');
+  const tPitch = document.getElementById('tPitch');
+  const tDist = document.getElementById('tDist');
+
+  function animate(){
+    requestAnimationFrame(animate);
+    if(autoSpin) targetRotY += 0.0022;
+
+    currentRotY += (targetRotY - currentRotY) * 0.08;
+    currentRotX += (targetRotX - currentRotX) * 0.08;
+
+    sat.rotation.y = currentRotY;
+    sat.rotation.x = currentRotX;
+
+    camera.position.z += (dist - camera.position.z) * 0.08;
+    camera.lookAt(0,0,0);
+
+    tYaw.textContent = ((currentRotY * 180/Math.PI) % 360).toFixed(1) + '°';
+    tPitch.textContent = (currentRotX * 180/Math.PI).toFixed(1) + '°';
+    tDist.textContent = camera.position.z.toFixed(1) + ' AU';
+
+    renderer.render(scene, camera);
+  }
+  animate();
+
+  window.addEventListener('resize', ()=>{
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+})();
+</script>
+
+</body>
+</html>
